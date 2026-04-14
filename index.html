@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Axelrod Tournament — Iterated Prisoner's Dilemma simulator. Play against classic strategies, run tournaments, and visualize results." />
+  <title>Axelrod Tournament — CS50x Final Project</title>
+  <!-- Tailwind via CDN for rapid styling (replace with your build pipeline if desired) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Favicons / social meta (placeholders) -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%236366f1'/%3E%3Ctext x='50' y='68' font-size='60' text-anchor='middle' fill='white' font-family='Arial, sans-serif'%3EA%3C/text%3E%3C/svg%3E">
+  <style>
+  /* ---------- Strategy gallery & card fixes (cleaned) ---------- */
+/* Keep page from gaining a horizontal scrollbar because of the gallery */
+html, body {
+  overflow-x: hidden;
+}
+
+/* Slider helpers */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Slider container: only this area scrolls horizontally */
+#strategy-slider {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+  pointer-events: auto;
+  position: relative;
+  white-space: nowrap; /* keeps track children inline for older browsers */
+}
+
+/* Track uses flex row for modern layout */
+#strategy-track {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 8px;
+  margin: 0;
+  pointer-events: auto;
+}
+
+/* Scroll-snap alignment for children */
+#strategy-track > * { scroll-snap-align: start; }
+
+/* Card sizing and layout: consistent width, no wrapping overflow */
+.strategy-card {
+  box-sizing: border-box;
+  flex: 0 0 240px;   /* fixed card width on desktop */
+  width: 240px;
+  max-width: 240px;
+  min-width: 180px;  /* allows smaller viewports */
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #fff;
+  border-radius: 8px;
+  overflow: visible; /* allow popovers to escape */
+  position: relative;/* anchor for ellipsis */
+  z-index: 10;
+  transition: transform .12s ease;
+  box-shadow: 0 2px 8px rgba(2,6,23,0.06);
+}
+
+/* hover lift */
+.strategy-card:hover { transform: translateY(-6px); }
+
+/* Title + type + description */
+.strategy-name {
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strategy-type {
+  font-size: 0.75rem;
+  color: #6b7280;
+}
+
+/* Description: allow wrapping and clamp to max lines.
+   Uses -webkit-line-clamp for WebKit and a max-height fallback. */
+.strategy-desc {
+  font-size: 0.85rem;
+  color: #374151;
+  line-height: 1.25;
+  white-space: normal;              /* allow wrapping */
+  word-break: break-word;           /* break long tokens if needed */
+  overflow-wrap: anywhere;
+  hyphens: auto;
+
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;            /* clamp to 3 lines on supported browsers */
+  overflow: hidden;
+  max-height: calc(1.25rem * 3);    /* fallback to limit height */
+  min-height: calc(1.25rem * 3);
+  box-sizing: border-box;
+}
+
+/* Footer area (buttons) pinned to bottom */
+.strategy-card .card-footer {
+  margin-top: auto; /* push footer to bottom */
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Play/Match buttons must be clickable */
+#strategy-track .btn-play,
+#strategy-track .btn-match {
+  pointer-events: auto;
+  position: relative;
+  z-index: 20;
+  transform: translateZ(0);
+}
+
+/* Header should remain above cards */
+header {
+  position: relative;
+  z-index: 40;
+}
+
+/* ---------- Ellipsis (three-dots) menu ---------- */
+/* Small circular button in top-right of card */
+.strategy-ellipsis {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid rgba(15,23,42,0.06);
+  background: #fff;
+  cursor: pointer;
+  z-index: 60;           /* above card contents */
+  font-size: 16px;
+  line-height: 1;
+  pointer-events: auto;
+  box-shadow: 0 2px 6px rgba(2,6,23,0.06);
+}
+
+/* Menu popover anchored to card; hidden by default */
+.ellipsis-menu {
+  position: absolute;
+  top: 44px;    /* below the dot */
+  right: 8px;
+  min-width: 120px;
+  display: none;
+  z-index: 70;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(2,6,23,0.12);
+  padding: 6px;
+}
+
+/* Visible state */
+.ellipsis-menu.show { display: block; }
+
+/* Buttons inside popover */
+.ellipsis-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+}
+.ellipsis-menu button:hover { background: rgba(15,23,42,0.03); }
+
+/* ---------- Defensive / accessibility tweaks ---------- */
+/* Promote interactive elements into their own layer for reliable hit tests */
+#strategy-slider, #strategy-track, .strategy-card, .strategy-ellipsis {
+  transform: translateZ(0);
+}
+
+/* Small responsive tweaks */
+@media (max-width: 640px) {
+  .strategy-card { flex: 0 0 180px; width: 180px; max-width: 180px; }
+  .strategy-desc { -webkit-line-clamp: 2; max-height: calc(1.25rem * 2); min-height: calc(1.25rem * 2); }
+}
+
+</style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased leading-relaxed">
+  <!-- NAV / HEADER -->
+  <header class="bg-white shadow-sm sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between items-center h-16">
+        <a href="#" class="flex items-center gap-3">
+          <span class="font-semibold text-lg">Axelrod Tournament</span>
+        </a>
+
+        <nav class="hidden md:flex gap-6 items-center text-sm">
+          <a href="#features" class="hover:text-indigo-600">Features</a>
+          <a href="#strategies" class="hover:text-indigo-600">Strategies</a>
+          <a href="#play" class="hover:text-indigo-600">Play</a>
+          <a href="#tournament" class="hover:text-indigo-600">Tournament</a>
+          <a href="#leaderboard" class="hover:text-indigo-600">Leaderboard</a>
+          <a href="#create-strategy" class="hover:text-indigo-600">Custom</a>
+        </nav>
+
+        <div class="flex items-center gap-3">
+          <button id="btn-demo" class="px-3 py-1.5 bg-indigo-600 text-white rounded-md text-sm hover:bg-indigo-700">Try demo</button>
+          <a href="/docs/README.md" class="text-sm text-slate-600 hover:text-indigo-600">Docs</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <main class="mt-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+      <div>
+        <h1 class="text-3xl sm:text-4xl font-extrabold">Axelrod Tournament — Iterated Prisoner's Dilemma</h1>
+        <p class="mt-4 text-slate-700">Run round-robin tournaments, play live against classic Axelrod strategies (16 implemented), create and test your own strategy, and visualize cooperation dynamics.</p>
+
+        <div class="mt-6 flex flex-wrap gap-3">
+          <a href="#play" class="inline-block bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700">Play now</a>
+          <a href="#tournament" class="inline-block bg-white border border-slate-200 px-4 py-2 rounded-md hover:shadow">Run tournament</a>
+          <a href="#strategies" class="inline-block text-sm px-3 py-2 text-slate-600">See strategies →</a>
+        </div>
+
+        <ul class="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-slate-600">
+          <li>• Round-robin and head-to-head modes</li>
+          <li>• Configurable match length, noise, and repetitions</li>
+          <li>• Export results (CSV) & visual replays</li>
+          <li>• Accessibility-minded controls & keyboard support</li>
+        </ul>
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-6">
+        <!-- Quick start card -->
+        <h3 class="font-semibold">Quick Play</h3>
+        <form id="quick-play-form" class="mt-4 grid grid-cols-1 gap-3">
+          <label class="text-sm">Your opponent</label>
+          <select id="quick-strategy-select" class="rounded border px-3 py-2">
+            <option value="TitForTat">Tit For Tat</option>
+            <option value="AllD">All Defect</option>
+            <option value="AllC">All Cooperate</option>
+            <!-- populated dynamically on load -->
+          </select>
+
+          <label class="text-sm">Rounds</label>
+          <input id="quick-rounds" type="number" min="1" value="50" class="rounded border px-3 py-2" />
+
+          <div class="flex items-center gap-3">
+            <button type="submit" class="bg-indigo-600 text-white px-4 py-2 rounded-md">Start match</button>
+            <button type="button" id="btn-live-play" class="px-3 py-2 border rounded-md">Live play</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section id="features" class="mt-12">
+      <h2 class="text-2xl font-semibold">Features</h2>
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-white p-4 rounded shadow-sm">
+          <h4 class="font-semibold">16 Classic Strategies</h4>
+          <p class="mt-2 text-sm text-slate-600">All canonical Axelrod strategies implemented as pluggable objects.</p>
+        </div>
+        <div class="bg-white p-4 rounded shadow-sm">
+          <h4 class="font-semibold">Human vs AI</h4>
+          <p class="mt-2 text-sm text-slate-600">Play round-by-round, choose your move each step, or autoplay your strategy.</p>
+        </div>
+        <div class="bg-white p-4 rounded shadow-sm">
+          <h4 class="font-semibold">Tournament Engine</h4>
+          <p class="mt-2 text-sm text-slate-600">Round-robin matches with configurable noise and scoring matrix.</p>
+        </div>
+        <div class="bg-white p-4 rounded shadow-sm">
+          <h4 class="font-semibold">Visualization</h4>
+          <p class="mt-2 text-sm text-slate-600">Replay history, score graphs, heatmaps, and raw CSV export.</p>
+        </div>
+        <div class="bg-white p-4 rounded shadow-sm">
+          <h4 class="font-semibold">Custom Strategies</h4>
+          <p class="mt-2 text-sm text-slate-600">Create JS or Python snippets (sandboxed) and test them in the browser.</p>
+        </div>
+        <div class="bg-white p-4 rounded shadow-sm">
+          <h4 class="font-semibold">Test Suite</h4>
+          <p class="mt-2 text-sm text-slate-600">Prebuilt unit tests for each strategy and the tournament runner.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- STRATEGY GALLERY (slider) -->
+    <section id="strategies" class="mt-12">
+      <div class="flex justify-between items-baseline">
+        <h2 class="text-2xl font-semibold">Strategy Gallery</h2>
+        <div class="text-sm text-slate-600">Showing 16 classic strategies + new strategies</div>
+      </div>
+
+      <!-- Slider controls -->
+      <div class="mt-4 relative">
+        <button id="slider-prev" class="absolute left-0 top-1/2 -translate-y-1/2 bg-white rounded-full shadow p-2 z-10 hidden md:inline-flex" aria-label="Previous">
+          <!-- left chevron -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-700" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M12.293 16.293a1 1 0 010-1.414L15.586 11H4a1 1 0 110-2h11.586l-3.293-3.293a1 1 0 111.414-1.414l5 5a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
+        </button>
+
+        <div id="strategy-slider" class="overflow-x-auto no-scrollbar py-2">
+          <div id="strategy-track" class="flex gap-4 items-stretch px-2">
+            <!-- Cards will be injected here in a single horizontal row by JS. Each card keeps same .strategy-card styles. -->
+          </div>
+        </div>
+
+        <button id="slider-next" class="absolute right-0 top-1/2 -translate-y-1/2 bg-white rounded-full shadow p-2 z-10 hidden md:inline-flex" aria-label="Next">
+          <!-- right chevron -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-700" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M7.707 3.707a1 1 0 010 1.414L4.414 9H16a1 1 0 110 2H4.414l3.293 3.293a1 1 0 11-1.414 1.414l-5-5a1 1 0 010-1.414l5-5a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+        </button>
+      </div>
+
+      <!-- strategy card template (horizontal card variant) -->
+      <template id="strategy-card-template">
+        <div class="w-64 min-w-[16rem] bg-white p-4 rounded shadow strategy-card">
+          <div class="flex flex-col h-full">
+            <div class="flex justify-between items-start gap-3">
+              <div class="flex-1">
+                <h3 class="font-semibold strategy-name">Strategy Name</h3>
+                <p class="mt-1 text-sm text-slate-600 strategy-desc">Short description</p>
+              </div>
+            </div>
+            <div class="mt-auto flex items-center justify-between pt-3">
+              <span class="text-xs text-slate-500 strategy-type">Type</span>
+              <div class="flex gap-2">
+                <button class="btn-play text-sm px-3 py-1 rounded border">Play</button>
+                <button class="btn-match text-sm px-3 py-1 rounded bg-indigo-600 text-white">Match</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- Hidden legacy grid (app.js populates this) -->
+      <div id="strategy-grid" class="hidden"></div>
+
+    </section>
+
+    <!-- PLAY / LIVE MATCH AREA -->
+    <section id="play" class="mt-12">
+      <h2 class="text-2xl font-semibold">Play / Head-to-Head</h2>
+
+      <div class="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-white rounded shadow p-4">
+          <h3 class="font-semibold">Match view</h3>
+          <div id="match-controls" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="text-sm">Player A</label>
+              <select id="player-a" class="rounded border px-3 py-2">
+                <option value="Human">Human</option>
+                <!-- options filled dynamically -->
+              </select>
+            </div>
+            <div>
+              <label class="text-sm">Player B</label>
+              <select id="player-b" class="rounded border px-3 py-2">
+                <option value="TitForTat">Tit For Tat</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm">Rounds</label>
+              <input id="match-length" type="number" min="1" value="100" class="rounded border px-3 py-2" />
+            </div>
+            <div>
+              <label class="text-sm">Noise (0-1)</label>
+              <input id="match-noise" type="number" step="0.01" min="0" max="1" value="0.0" class="rounded border px-3 py-2" />
+            </div>
+          </div>
+
+          <div class="mt-4 flex gap-3">
+            <button id="start-match" class="bg-indigo-600 text-white px-4 py-2 rounded">Start</button>
+            <button id="step-match" class="px-4 py-2 border rounded">Step</button>
+            <button id="stop-match" class="px-4 py-2 border rounded">Stop</button>
+            <button id="export-csv" class="ml-auto px-3 py-2 border rounded">Export CSV</button>
+          </div>
+
+          <!-- match timeline & chart placeholders -->
+          <div id="match-area" class="mt-6">
+            <div id="match-summary" class="bg-slate-50 p-3 rounded">
+              <div class="flex gap-6 items-center">
+                <div><strong id="score-a">0</strong> — <span id="score-b">0</span></div>
+                <div class="text-sm text-slate-600">Round: <span id="current-round">0</span></div>
+                <div class="text-sm text-slate-600">Cooperation rate: <span id="coop-rate">0%</span></div>
+              </div>
+            </div>
+
+            <div id="history-list" class="mt-4 space-y-1 max-h-56 overflow-auto"></div>
+
+            <div id="match-chart" class="mt-6">
+              <!-- canvas/chart.js placeholder — render score over rounds -->
+              <canvas id="score-chart" height="120"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- right column: player controls / live input -->
+        <aside class="bg-white rounded shadow p-4">
+          <h3 class="font-semibold">Live input</h3>
+          <div id="live-controls" class="mt-3 space-y-3">
+            <div class="text-sm">Human move:</div>
+            <div class="flex gap-3">
+              <button id="btn-cooperate" class="px-4 py-2 bg-green-500 text-white rounded">Cooperate</button>
+              <button id="btn-defect" class="px-4 py-2 bg-red-500 text-white rounded">Defect</button>
+            </div>
+
+            <div class="mt-4">
+              <label class="text-sm">Autoplay your strategy</label>
+              <select id="human-strategy-autoplay" class="rounded border px-3 py-2 w-full">
+                <option value="Manual">Manual</option>
+              </select>
+            </div>
+
+            <div class="mt-4 text-sm text-slate-500">
+              Keyboard shortcuts: <strong>C</strong> = Cooperate, <strong>D</strong> = Defect
+            </div>
+
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TOURNAMENT CONFIG -->
+    <section id="tournament" class="mt-12 bg-white p-6 rounded shadow">
+      <h2 class="text-2xl font-semibold">Tournament</h2>
+      <form id="tournament-form" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+        <div>
+          <label class="text-sm">Select strategies</label>
+          <select id="tourney-strategies" multiple class="h-40 w-full rounded border px-3 py-2"></select>
+          <div class="text-xs text-slate-500 mt-1">Hold Ctrl/Cmd to select multiple.</div>
+        </div>
+
+        <div>
+          <label class="text-sm">Rounds per match</label>
+          <input id="tourney-rounds" type="number" value="200" min="1" class="rounded border px-3 py-2 w-full" />
+
+          <label class="text-sm mt-2">Repetitions</label>
+          <input id="tourney-reps" type="number" value="5" min="1" class="rounded border px-3 py-2 w-full" />
+        </div>
+
+        <div>
+          <label class="text-sm">Noise</label>
+          <input id="tourney-noise" type="number" step="0.01" value="0.0" min="0" max="1" class="rounded border px-3 py-2 w-full" />
+
+          <button id="start-tourney" class="mt-4 bg-indigo-600 text-white px-4 py-2 rounded w-full">Run tournament</button>
+        </div>
+      </form>
+
+      <div id="tourney-results" class="mt-6">
+        <!-- leaderboard table -->
+        <h3 class="font-semibold">Leaderboard</h3>
+        <div class="mt-3 overflow-auto">
+          <table class="min-w-full text-left table-auto" id="leaderboard-table">
+            <thead class="text-sm text-slate-600">
+              <tr>
+                <th>Rank</th>
+                <th>Strategy</th>
+                <th>Score</th>
+                <th>Avg Cooperation</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- LEADERBOARD / RECENT TOURNAMENTS -->
+    <section id="leaderboard" class="mt-12">
+      <h2 class="text-2xl font-semibold">Recent Tournaments</h2>
+      <div id="recent-tournaments" class="mt-4 space-y-4"></div>
+    </section>
+
+    <!-- ABOUT / AXELROD STRATEGIES LIST -->
+    <section id="about" class="mt-12 bg-white p-6 rounded shadow">
+      <h2 class="text-2xl font-semibold">About & The 16 implemented strategies</h2>
+      <p class="mt-3 text-sm text-slate-600">This project implements the canonical strategies commonly referenced from Axelrod's tournaments (1980). Each card in the gallery links to a short description and tests. You can also create, upload, or paste your own strategy code in the sandbox.</p>
+
+      <ul class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-slate-700">
+        <!-- list of names; replace with canonical 16 names you implement -->
+        <li>All Cooperate (ALLC)</li>
+        <li>All Defect (ALLD)</li>
+        <li>Tit For Tat (TFT)</li>
+        <li>Tit For Two Tats (TF2T)</li>
+        <li>Grim Trigger</li>
+        <li>Pavlov (Win-Stay, Lose-Shift)</li>
+        <li>Random</li>
+        <li>Punisher / Gradual</li>
+        <li>Prober</li>
+        <li>Detective</li>
+        <li>Generous TFT</li>
+        <li>Suspicious TFT</li>
+        <li>Two-Tits-For-Tat</li>
+        <li>Naive</li>
+        <li>Firm-but-Fair</li>
+        <li>Adaptive</li>
+      </ul>
+    </section>
+
+<!-- CREATE CUSTOM STRATEGY SECTION -->
+<section id="create-strategy" class="mt-12 bg-white p-6 rounded shadow max-w-7xl mx-auto">
+  <h2 class="text-2xl font-semibold">Create Your Own Strategy</h2>
+  <p class="text-sm text-slate-600 mt-1">Write a JavaScript strategy, test it, and add it to the tournament.</p>
+
+  <form id="create-strategy-form" class="mt-6 grid grid-cols-1 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <label class="text-sm">Strategy ID (short)</label>
+        <input id="cs-id" class="w-full rounded border px-3 py-2" placeholder="MyStrat" required />
+      </div>
+      <div>
+        <label class="text-sm">Name</label>
+        <input id="cs-name" class="w-full rounded border px-3 py-2" placeholder="My Strategy" required />
+      </div>
+    </div>
+
+    <div>
+      <label class="text-sm">Description</label>
+      <input id="cs-desc" class="w-full rounded border px-3 py-2" placeholder="Short description" />
+    </div>
+
+    <div>
+      <label class="text-sm">Language</label>
+      <select id="cs-lang" class="w-full rounded border px-3 py-2">
+        <option value="js">JavaScript (browser)</option>
+        <option value="py" disabled>Python (coming soon)</option>
+      </select>
+    </div>
+
+    <div>
+      <label class="text-sm">Strategy Code (JavaScript)</label>
+      <textarea id="cs-code" rows="12" class="w-full rounded border px-3 py-2 font-mono text-xs" placeholder="// function init(state) { ... }
+// function move(state) { return 'C' or 'D'; }
+// function receiveResult(my, opp) { ... }"></textarea>
+    </div>
+
+    <div class="flex flex-wrap gap-3">
+      <button id="cs-save" type="button" class="bg-indigo-600 text-white px-4 py-2 rounded">Save & Register</button>
+      <button id="cs-run" type="button" class="px-4 py-2 border rounded">Run Quick Test</button>
+      <button id="cs-import" type="button" class="px-4 py-2 border rounded">Import</button>
+      <button id="cs-export" type="button" class="px-4 py-2 border rounded ml-auto">Export</button>
+    </div>
+
+    <div id="cs-output" class="mt-2 text-sm text-slate-700"></div>
+  </form>
+</section>
+
+<!-- FOOTER -->
+    <footer class="mt-12 text-sm text-slate-600 py-8">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <div class="font-semibold">Axelrod Tournament</div>
+          <div>CS50x Final Project — Rayyan Mohiuddin</div>
+        </div>
+        <div class="flex gap-4">
+          <a href="https://www.linkedin.com/in/rayyan-mohiuddin-b0303b325/" class="hover:text-indigo-600">LinkedIn</a>
+          <a href="https://github.com/Rayyan-Mohiuddin" class="hover:text-indigo-600">GitHub</a>
+          <a href="mailto:rayyanmohiuddin10@gmail.com" class="hover:text-indigo-600">Email</a>
+        </div>
+      </div>
+    </footer>
+
+<!-- SCRIPTS -->
+  <!-- Link to your JS app that will populate strategy cards, handle matches, charts, and CSV export. -->
+  <script src="app.js" defer></script>
+  <!-- Chart.js for quick graphs (optional) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+
+  <!-- Modal open/close wiring (lightweight) -->
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const openBtn = document.getElementById('open-create-strategy');
+      const modal = document.getElementById('create-strategy-modal');
+      const closeBtn = document.getElementById('close-create-strategy');
+      const backdrop = modal;
+
+      function open() { modal.classList.remove('hidden'); modal.setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden'; $('#cs-code')?.focus(); }
+      function close() { modal.classList.add('hidden'); modal.setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; }
+
+      openBtn?.addEventListener('click', open);
+      closeBtn?.addEventListener('click', close);
+      backdrop?.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) close(); });
+    });
+  </script>
+
+  <!-- Slider wiring (moves cards from legacy #strategy-grid if app.js populated it, wires prev/next, enables snap and optional auto-scroll) -->
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const track = document.getElementById('strategy-track');
+      const legacy = document.getElementById('strategy-grid');
+      // If legacy grid was populated by app.js, move its children into the slider track
+      if (legacy && legacy.children.length) {
+        while (legacy.firstChild) track.appendChild(legacy.firstChild);
+      }
+
+      // Wire prev/next buttons
+      const prev = document.getElementById('slider-prev');
+      const next = document.getElementById('slider-next');
+      const slider = document.getElementById('strategy-slider');
+      if (!track || !slider) return;
+
+      // show controls if overflow exists
+      function updateControls() {
+        const needs = track.scrollWidth > slider.clientWidth + 10;
+        if (prev) prev.style.display = needs ? 'inline-flex' : 'none';
+        if (next) next.style.display = needs ? 'inline-flex' : 'none';
+      }
+      updateControls();
+      window.addEventListener('resize', updateControls);
+
+      const cardWidth = () => (track.firstElementChild ? track.firstElementChild.getBoundingClientRect().width + parseInt(getComputedStyle(track).gap || 16) : 300);
+
+      prev?.addEventListener('click', () => {
+        slider.scrollBy({ left: -cardWidth() * 2, behavior: 'smooth' });
+      });
+      next?.addEventListener('click', () => {
+        slider.scrollBy({ left: cardWidth() * 2, behavior: 'smooth' });
+      });
+
+      // keyboard accessibility: left/right when focused inside slider
+      slider?.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft') slider.scrollBy({ left: -cardWidth(), behavior: 'smooth' });
+        if (e.key === 'ArrowRight') slider.scrollBy({ left: cardWidth(), behavior: 'smooth' });
+      });
+
+      // // Optional auto-scroll (toggle by data attribute or add a small control)
+      // let autoScroll = false;
+      // let autoTimer = null;
+      // function startAuto() {
+      //   if (autoScroll || !track.children.length) return;
+      //   autoScroll = true;
+      //   autoTimer = setInterval(() => {
+      //     const nextPos = Math.min(track.scrollWidth - slider.clientWidth, slider.scrollLeft + cardWidth());
+      //     if (Math.abs(nextPos - slider.scrollLeft) < 2) {
+      //       // wrap to start
+      //       slider.scrollTo({ left: 0, behavior: 'smooth' });
+      //     } else slider.scrollTo({ left: nextPos, behavior: 'smooth' });
+      //   }, 3000);
+      // }
+      // function stopAuto() { autoScroll = false; clearInterval(autoTimer); autoTimer = null; }
+
+      // // small control: toggle auto-scroll when user double-clicks slider
+      // slider?.addEventListener('dblclick', () => {
+      //   if (autoScroll) stopAuto(); else startAuto();
+      // });
+
+      // enable pointer drag to scroll on desktop
+      let isDown = false, startX, scrollLeft;
+      slider.addEventListener('pointerdown', (e) => {
+        isDown = true; slider.classList.add('cursor-grabbing'); startX = e.pageX - slider.offsetLeft; scrollLeft = slider.scrollLeft; slider.setPointerCapture(e.pointerId);
+      });
+      slider.addEventListener('pointerup', (e) => { isDown = false; slider.classList.remove('cursor-grabbing'); slider.releasePointerCapture(e.pointerId); });
+      slider.addEventListener('pointerleave', () => { isDown = false; slider.classList.remove('cursor-grabbing'); });
+      slider.addEventListener('pointermove', (e) => {
+        if (!isDown) return; e.preventDefault(); const x = e.pageX - slider.offsetLeft; const walk = (x - startX) * 1; slider.scrollLeft = scrollLeft - walk;
+      });
+
+      // ensure controls are visible once cards are injected (app.js may populate later)
+      const obs = new MutationObserver(() => { updateControls(); });
+      obs.observe(track, { childList: true });
+    });
+  </script>
+
+  <!-- Accessibility: skip link -->
+  <a href="#main" class="sr-only">Skip to main content</a>
+
+  <!-- End of file -->
+</body>
+</html>
